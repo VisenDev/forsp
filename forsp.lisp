@@ -1,0 +1,57 @@
+(defpackage #:forsp
+  (:use #:cl)
+  (:export #:forsp))
+(in-package #:forsp)
+
+(defun forsp-quote-p (expr)
+  (and (listp expr)
+       (eq 'quote (first expr))
+       (= 2 (length expr ))))
+(defun forsp-quote-pop-p (expr)
+  (and (symbolp expr)
+       (char= #\$ (char (symbol-name expr) 0))))
+(defun forsp-quote-push-p (expr)
+  (and (symbolp expr)
+       (char= #\^ (char (symbol-name expr) 0))))
+
+(defmacro fn (&rest body) `(lambda () ,@body))
+
+(defparameter *stack* '())
+(defparameter *env*
+  (list
+   'cons (fn (push (cons (pop *stack*) (pop *stack*)) *stack*))
+   'car (fn (push (car (pop *stack*)) *stack*))
+   'cdr (fn (push (cdr (pop *stack*)) *stack*))
+   'dup (fn (let ((top (pop *stack*))) (push top *stack*) (push top *stack*)))
+   'print (fn (format t "~a" (pop *stack*)))
+   '+ (fn (push (+ (pop *stack*) (pop *stack*)) *stack*))
+   '- (fn (push  (- (pop *stack*) (pop *stack*)) *stack*))
+   '* (fn (push (* (pop *stack*) (pop *stack*)) *stack*))
+   '/ (fn (push (/ (pop *stack*) (pop *stack*)) *stack*))
+   'eq (fn (push (eq (pop *stack*) (pop *stack*)) *stack*))
+   'cswap (fn (when (pop *stack*)
+                (let* ((top (pop *stack*))
+                       (second (pop *stack*)))
+                  (push top *stack*)
+                  (push second *stack*)
+                  )))
+   ))
+
+(defun symbol-trim (symbol)
+  (intern (string-trim "^$" (symbol-name symbol))))
+
+(defun forsp-bind (symbol value)
+  (setf (getf *env* (symbol-trim symbol)) value))
+
+(defun forsp-eval-expr (expr)
+  (cond ((forsp-quote-p expr) (push (second expr) *stack*))
+        ((forsp-quote-pop-p expr) (forsp-bind expr (pop *stack*)))
+        ((forsp-quote-push-p expr) (push (getf *env* (trim-symbol expr)) *stack*))
+        ((listp expr) (push (lambda ()(let ((*env* (copy-list *env*))) (forsp-eval expr))) *stack*))
+        ((symbolp expr) (funcall (getf *env* expr)))
+        ((numberp expr) (push expr *stack*))
+        )
+  )
+
+(defun forsp-eval (body) (dolist (form body) (forsp-eval-expr form)))
+(defmacro forsp (&body body) `(forsp-eval (quote ,body)))
